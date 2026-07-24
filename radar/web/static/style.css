@@ -141,6 +141,9 @@ table.openings {
 .tag-status-continuous { color: #7dd3fc; }
 .tag-status-upcoming { color: var(--closing); }
 .tag-status-closed { color: var(--muted); }
+.tag-emt_required { color: #f0abfc; }
+.tag-paramedic_required { color: #fca5a5; }
+.tag-not_listed { color: var(--muted); }
 
 .openings a { color: var(--accent); text-decoration: none; }
 .openings a:hover { text-decoration: underline; }

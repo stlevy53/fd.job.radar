@@ -22,11 +22,16 @@ from flask import Flask, jsonify, render_template, request
 
 from ..db import get_session
 from ..models import Opening
+from ..requirements import (
+    EMT_REQUIREMENT_LABELS,
+    EMT_REQUIREMENT_ORDER,
+    classify_emt_requirement,
+)
 
 NEW_WINDOW_DAYS = 7
 CLOSING_SOON_DAYS = 14
 
-FILTER_FIELDS = ("status", "role_type", "source")
+FILTER_FIELDS = ("status", "role_type", "source", "emt_requirement")
 
 
 def _utcnow() -> datetime:
@@ -88,6 +93,12 @@ def _annotate(openings: list[dict[str, Any]], today: Optional[date] = None) -> l
         )
         # "Location" column: readable city/county/state combination.
         row["location"] = _format_location(op)
+        # Derived EMT/Paramedic certification requirement (no DB column).
+        requirement = classify_emt_requirement(
+            op.get("position_title") or "", op.get("raw_json")
+        )
+        row["emt_requirement"] = requirement
+        row["emt_requirement_label"] = EMT_REQUIREMENT_LABELS[requirement]
         # "Date Opened" column: prefer date_posted, fall back to first_seen.
         date_posted = op.get("date_posted")
         if isinstance(date_posted, date):
@@ -178,11 +189,18 @@ def create_app(config: Optional[dict[str, Any]] = None) -> Flask:
     @app.route("/")
     def index():  # type: ignore[unused-ignore]
         openings = _load_openings()
-        filters = {field: _distinct(openings, field) for field in FILTER_FIELDS}
+        filters: dict[str, list[str]] = {}
+        for field in FILTER_FIELDS:
+            values = _distinct(openings, field)
+            if field == "emt_requirement":
+                values = [v for v in EMT_REQUIREMENT_ORDER if v in values]
+            filters[field] = values
         return render_template(
             "index.html",
             openings=openings,
             filters=filters,
+            filter_labels=EMT_REQUIREMENT_LABELS,
+            filter_titles={"emt_requirement": "EMT Requirement"},
             new_window_days=NEW_WINDOW_DAYS,
             closing_soon_days=CLOSING_SOON_DAYS,
             generated_at=_utcnow(),

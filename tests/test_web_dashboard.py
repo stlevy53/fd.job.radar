@@ -163,6 +163,73 @@ def test_api_closing_soon_filter(seeded_app):
     assert data["openings"][0]["department_name"] == "Alpha Fire Dept"
 
 
+@pytest.fixture
+def emt_seeded_app(tmp_path, monkeypatch):
+    import radar.db as db
+    from radar.models import Opening
+
+    db_path = tmp_path / "radar_emt.db"
+    monkeypatch.setenv("RADAR_DB_PATH", str(db_path))
+    db.reset_engine()
+    db.init_db()
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    session = db.get_session()
+    try:
+        titles = [
+            ("e1", "Firefighter/EMT"),
+            ("e2", "Firefighter/Paramedic"),
+            ("e3", "Firefighter"),
+        ]
+        for uid, title in titles:
+            session.add(
+                Opening(
+                    uid=uid,
+                    department_name=f"Dept {uid}",
+                    position_title=title,
+                    role_type="entry",
+                    status="open",
+                    source="public_safety_testing",
+                    source_url=f"https://example.com/{uid}",
+                    state="WA",
+                    first_seen=now,
+                    last_seen=now,
+                    last_changed=now,
+                )
+            )
+        session.commit()
+    finally:
+        session.close()
+
+    app = create_app()
+    app.config.update(TESTING=True)
+    yield app
+    db.reset_engine()
+
+
+def test_index_renders_emt_requirement_column(emt_seeded_app):
+    html = emt_seeded_app.test_client().get("/").get_data(as_text=True)
+    assert "EMT Requirement" in html
+    assert 'data-filter="emt_requirement"' in html
+    # Readable labels for each derived bucket render in the table.
+    assert "EMT required" in html
+    assert "Paramedic required" in html
+    assert "Not listed" in html
+
+
+def test_api_filters_by_emt_requirement(emt_seeded_app):
+    client = emt_seeded_app.test_client()
+    data = client.get("/api/openings?emt_requirement=emt_required").get_json()
+    assert data["count"] == 1
+    assert data["openings"][0]["position_title"] == "Firefighter/EMT"
+    assert data["openings"][0]["emt_requirement"] == "emt_required"
+    assert data["openings"][0]["emt_requirement_label"] == "EMT required"
+
+    medic = client.get("/api/openings?emt_requirement=paramedic_required").get_json()
+    assert medic["count"] == 1
+    assert medic["openings"][0]["position_title"] == "Firefighter/Paramedic"
+
+
 def test_healthz(seeded_app):
     client = seeded_app.test_client()
     resp = client.get("/healthz")

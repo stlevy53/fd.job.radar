@@ -27,11 +27,11 @@
     </div>
     {% for field, values in filters.items() %}
     <div class="control">
-      <label>{{ field.replace('_', ' ')|title }}</label>
+      <label>{{ filter_titles.get(field, field.replace('_', ' ')|title) }}</label>
       <select data-filter="{{ field }}">
         <option value="">All</option>
         {% for v in values %}
-        <option value="{{ v }}">{{ v }}</option>
+        <option value="{{ v }}">{{ filter_labels.get(v, v) }}</option>
         {% endfor %}
       </select>
     </div>
@@ -49,6 +49,7 @@
           <th data-sort="department_name">Department</th>
           <th data-sort="location">Location</th>
           <th data-sort="position_title">Available Position</th>
+          <th data-sort="emt_requirement">EMT Requirement</th>
           <th>Application URL</th>
           <th data-sort="date_opened">Date Opened</th>
           <th data-sort="nearest_deadline">Date Closing</th>
@@ -62,6 +63,7 @@
           data-location="{{ op.location|default('', true)|lower }}"
           data-position_title="{{ op.position_title|default('', true)|lower }}"
           data-role_type="{{ op.role_type|default('', true) }}"
+          data-emt_requirement="{{ op.emt_requirement|default('', true) }}"
           data-status="{{ op.status|default('', true) }}"
           data-source="{{ op.source|default('', true) }}"
           data-date_opened="{{ op.date_opened.isoformat() if op.date_opened else '' }}"
@@ -78,6 +80,9 @@
           <td>
             {{ op.position_title }}
             {% if op.role_type %}<span class="tag tag-{{ op.role_type }}">{{ op.role_type }}</span>{% endif %}
+          </td>
+          <td>
+            <span class="tag tag-{{ op.emt_requirement }}">{{ op.emt_requirement_label }}</span>
           </td>
           <td>
             {% if op.source_url %}
