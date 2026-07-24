@@ -1,0 +1,140 @@
+# FD App Radar — seed list of Washington fire departments.
+#
+# Used by the per-department gap-fill scraper (and as canonical name/location
+# reference for normalization). Start with larger WA departments; extend freely.
+#
+# Schema per entry:
+#   name:        Canonical department name (used for dedupe/normalization).
+#   city:        Primary city.
+#   county:      County (used for dashboard filtering).
+#   career_url:  The department's own hiring/careers page.
+#   aggregators: Optional known IDs on aggregator platforms. Fill in as you
+#                confirm them. Supported keys (all optional):
+#                  pst_slug:       Public Safety Testing department slug.
+#                  neogov_agency:  NEOGOV / GovernmentJobs agency identifier.
+#                  ntn_agency:     National Testing Network agency name/id.
+#
+# Leave aggregator IDs blank/null until verified — a wrong ID is worse than none.
+
+departments:
+  - name: Seattle Fire Department
+    city: Seattle
+    county: King
+    career_url: https://www.seattle.gov/fire/jobs-and-education/firefighter-recruitment
+    aggregators:
+      neogov_agency: seattle
+
+  - name: Spokane Fire Department
+    city: Spokane
+    county: Spokane
+    career_url: https://my.spokanecity.org/fire/
+    aggregators: {}
+
+  - name: Tacoma Fire Department
+    city: Tacoma
+    county: Pierce
+    career_url: https://www.cityoftacoma.org/government/city_departments/fire
+    aggregators: {}
+
+  - name: Vancouver Fire Department
+    city: Vancouver
+    county: Clark
+    career_url: https://www.cityofvancouver.us/government/department/fire
+    aggregators: {}
+
+  - name: Bellevue Fire Department
+    city: Bellevue
+    county: King
+    career_url: https://bellevuewa.gov/city-government/departments/fire
+    aggregators: {}
+
+  - name: Everett Fire Department
+    city: Everett
+    county: Snohomish
+    career_url: https://everettwa.gov/166/Fire
+    aggregators: {}
+
+  - name: Kirkland Fire Department
+    city: Kirkland
+    county: King
+    career_url: https://www.kirklandwa.gov/Government/Departments/Fire-Department
+    aggregators:
+      pst_slug: kirkland-fire-department
+
+  - name: Renton Regional Fire Authority
+    city: Renton
+    county: King
+    career_url: https://rentonrfa.org/
+    aggregators: {}
+
+  - name: Bellingham Fire Department
+    city: Bellingham
+    county: Whatcom
+    career_url: https://cob.org/services/safety/fire
+    aggregators: {}
+
+  - name: Olympia Fire Department
+    city: Olympia
+    county: Thurston
+    career_url: https://www.olympiawa.gov/services/fire_medical.php
+    aggregators: {}
+
+  - name: Puget Sound Regional Fire Authority
+    city: Kent
+    county: King
+    career_url: https://www.pugetsoundfire.org/careers
+    aggregators: {}
+
+  - name: South County Fire
+    city: Everett
+    county: Snohomish
+    career_url: https://www.southsnofire.org/careers
+    aggregators: {}
+
+  - name: Central Pierce Fire & Rescue
+    city: Puyallup
+    county: Pierce
+    career_url: https://www.centralpiercefire.org/employment
+    aggregators: {}
+
+  - name: Clark County Fire District 6
+    city: Vancouver
+    county: Clark
+    career_url: https://www.ccfd6.org/
+    aggregators: {}
+
+  - name: Yakima Fire Department
+    city: Yakima
+    county: Yakima
+    career_url: https://www.yakimawa.gov/services/fire/
+    aggregators: {}
+
+  - name: Spokane Valley Fire Department
+    city: Spokane Valley
+    county: Spokane
+    career_url: https://www.spokanevalleyfire.com/employment/
+    aggregators: {}
+
+  - name: Valley Regional Fire Authority
+    city: Auburn
+    county: King
+    career_url: https://www.vrfa.org/
+    aggregators: {}
+
+  - name: Central Kitsap Fire & Rescue
+    city: Silverdale
+    county: Kitsap
+    career_url: https://www.ckfr.org/employment/
+    aggregators: {}
+
+  - name: Cowlitz 2 Fire & Rescue
+    city: Kelso
+    county: Cowlitz
+    career_url: https://www.cowlitz2fire.org/
+    aggregators: {}
+
+  - name: Richland Fire Department
+    city: Richland
+    county: Benton
+    career_url: https://www.ci.richland.wa.us/government/departments/fire-and-emergency-services
+    aggregators: {}

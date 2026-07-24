@@ -1,0 +1,170 @@
+"""Dashboard tests (app-layer worker).
+
+Seeds a temp DB with a couple of openings and exercises the Flask test client:
+``/`` renders with NEW / closing-soon markers, and ``/api/openings`` returns
+JSON that respects filters.
+"""
+
+from __future__ import annotations
+
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from radar.web import create_app
+
+
+@pytest.fixture
+def seeded_app(tmp_path, monkeypatch):
+    import radar.db as db
+    from radar.models import Opening
+
+    db_path = tmp_path / "radar.db"
+    monkeypatch.setenv("RADAR_DB_PATH", str(db_path))
+    db.reset_engine()
+    db.init_db()
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    soon = date.today() + timedelta(days=5)
+    posted = date.today() - timedelta(days=3)
+
+    session = db.get_session()
+    try:
+        session.add(
+            Opening(
+                uid="u1",
+                department_name="Alpha Fire Dept",
+                position_title="Firefighter",
+                role_type="entry",
+                status="open",
+                source="public_safety_testing",
+                source_url="https://example.com/alpha",
+                city="Seattle",
+                county="King",
+                state="WA",
+                date_posted=posted,
+                application_deadline=soon,
+                first_seen=now,
+                last_seen=now,
+                last_changed=now,
+            )
+        )
+        session.add(
+            Opening(
+                uid="u2",
+                department_name="Beta Fire Dept",
+                position_title="Lateral Firefighter",
+                role_type="lateral",
+                status="continuous",
+                source="national_testing_network",
+                source_url="https://example.com/beta",
+                city="Tacoma",
+                county="Pierce",
+                state="WA",
+                first_seen=now - timedelta(days=30),
+                last_seen=now,
+                last_changed=now,
+            )
+        )
+        session.commit()
+    finally:
+        session.close()
+
+    app = create_app()
+    app.config.update(TESTING=True)
+    yield app
+    db.reset_engine()
+
+
+def test_index_renders_with_badges(seeded_app):
+    client = seeded_app.test_client()
+    resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert "Alpha Fire Dept" in html
+    assert "Beta Fire Dept" in html
+    # Alpha was first-seen now -> NEW badge; deadline in 5 days -> closing soon.
+    assert "NEW" in html
+    assert "Closing soon" in html
+    # Application URL renders as an anchor to source_url opening in a new tab.
+    assert 'href="https://example.com/alpha"' in html
+    assert 'target="_blank"' in html
+    assert "Apply" in html
+
+
+def test_index_renders_new_columns(seeded_app):
+    client = seeded_app.test_client()
+    html = client.get("/").get_data(as_text=True)
+    # New column headers.
+    for header in ("Department", "Location", "Available Position",
+                   "Application URL", "Date Opened", "Date Closing"):
+        assert header in html
+    # Combined location string.
+    assert "Seattle, King County, WA" in html
+    assert "Tacoma, Pierce County, WA" in html
+
+
+def test_api_returns_all(seeded_app):
+    client = seeded_app.test_client()
+    resp = client.get("/api/openings")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["count"] == 2
+    depts = {op["department_name"] for op in data["openings"]}
+    assert depts == {"Alpha Fire Dept", "Beta Fire Dept"}
+
+
+def test_api_derived_fields(seeded_app):
+    client = seeded_app.test_client()
+    data = client.get("/api/openings").get_json()
+    by_dept = {op["department_name"]: op for op in data["openings"]}
+
+    alpha = by_dept["Alpha Fire Dept"]
+    assert alpha["location"] == "Seattle, King County, WA"
+    # Alpha has date_posted -> used directly (not a fallback).
+    assert alpha["date_opened"] == (date.today() - timedelta(days=3)).isoformat()
+    assert alpha["date_opened_is_fallback"] is False
+    # Date Closing mirrors the nearest deadline.
+    assert alpha["date_closing"] == (date.today() + timedelta(days=5)).isoformat()
+
+    beta = by_dept["Beta Fire Dept"]
+    # Beta has no date_posted -> falls back to first_seen's date.
+    assert beta["date_opened_is_fallback"] is True
+    assert beta["date_opened"] is not None
+    # Beta has no deadline -> Date Closing is null.
+    assert beta["date_closing"] is None
+
+
+def test_api_default_sort_by_date_closing(seeded_app):
+    client = seeded_app.test_client()
+    data = client.get("/api/openings").get_json()
+    # Default order: nearest deadline first, rows without a deadline last.
+    depts = [op["department_name"] for op in data["openings"]]
+    assert depts == ["Alpha Fire Dept", "Beta Fire Dept"]
+
+
+def test_api_filters_by_status(seeded_app):
+    client = seeded_app.test_client()
+    resp = client.get("/api/openings?status=open")
+    data = resp.get_json()
+    assert data["count"] == 1
+    assert data["openings"][0]["department_name"] == "Alpha Fire Dept"
+
+
+def test_api_closing_soon_filter(seeded_app):
+    client = seeded_app.test_client()
+    resp = client.get("/api/openings?closing_soon=1")
+    data = resp.get_json()
+    assert data["count"] == 1
+    assert data["openings"][0]["department_name"] == "Alpha Fire Dept"
+
+
+def test_healthz(seeded_app):
+    client = seeded_app.test_client()
+    resp = client.get("/healthz")
+    assert resp.status_code == 200
+    assert resp.get_json()["status"] == "ok"

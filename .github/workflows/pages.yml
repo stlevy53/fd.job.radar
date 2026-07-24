@@ -1,0 +1,66 @@
+name: Build and deploy dashboard to GitHub Pages
+
+on:
+  # Daily refresh at 13:00 UTC (~06:00 America/Los_Angeles during PDT) so the
+  # public dashboard reflects the latest openings without manual effort.
+  schedule:
+    - cron: "0 13 * * *"
+  # Manual trigger from the Actions tab or `gh workflow run pages.yml`.
+  workflow_dispatch:
+  # Rebuild whenever the default branch changes.
+  push:
+    branches: [main]
+
+# Least-privilege permissions required to publish to GitHub Pages.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Serialize Pages deployments; let an in-progress deploy finish.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run scan (scrape live sources, populate the DB)
+        # run_scan isolates per-source failures and exits 0 on success. The
+        # `|| true` guard guarantees an unexpected nonzero exit from a partial
+        # scrape never blocks building/deploying the dashboard.
+        run: python scripts/run_scan.py --no-alerts || true
+
+      - name: Build static site
+        run: python scripts/build_static.py
+
+      - name: Configure Pages
+        # `enablement: true` turns Pages on (source = GitHub Actions) if it is
+        # not already enabled for the repo.
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

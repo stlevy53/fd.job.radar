@@ -1,0 +1,205 @@
+"""Flask dashboard for FD App Radar.
+
+A single, dependency-light page: server-rendered Jinja table of current
+openings with client-side (vanilla JS) filtering/sorting so it works offline
+with no CDN. :func:`create_app` returns a configured app; the ``/api/openings``
+JSON endpoint backs the same data for scripting.
+
+Derived flags (computed here, not stored):
+
+* ``is_new`` — ``first_seen`` within the last :data:`NEW_WINDOW_DAYS` days.
+* ``closing_soon`` — nearest deadline (application or testing) falls within the
+  next :data:`CLOSING_SOON_DAYS` days.
+* ``nearest_deadline`` — the sooner of the two deadlines (used for sorting).
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from typing import Any, Optional
+
+from flask import Flask, jsonify, render_template, request
+
+from ..db import get_session
+from ..models import Opening
+
+NEW_WINDOW_DAYS = 7
+CLOSING_SOON_DAYS = 14
+
+FILTER_FIELDS = ("status", "role_type", "source")
+
+
+def _utcnow() -> datetime:
+    """Naive UTC timestamp, matching how radar.db stores tracking times."""
+
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _nearest_deadline(opening: dict[str, Any]) -> Optional[date]:
+    """Return the sooner of application/testing deadline, or ``None``."""
+
+    candidates = [
+        d
+        for d in (opening.get("application_deadline"), opening.get("testing_deadline"))
+        if isinstance(d, date)
+    ]
+    return min(candidates) if candidates else None
+
+
+def _format_location(opening: dict[str, Any]) -> str:
+    """Combine city / county / state into one readable string.
+
+    e.g. ``"Kirkland, King County, WA"``. Missing pieces are skipped so a
+    department with only a county still renders cleanly.
+    """
+
+    parts: list[str] = []
+    city = (opening.get("city") or "").strip()
+    county = (opening.get("county") or "").strip()
+    state = (opening.get("state") or "").strip()
+    if city:
+        parts.append(city)
+    if county:
+        parts.append(county if county.lower().endswith("county") else f"{county} County")
+    if state:
+        parts.append(state)
+    return ", ".join(parts)
+
+
+def _annotate(openings: list[dict[str, Any]], today: Optional[date] = None) -> list[dict[str, Any]]:
+    """Add ``is_new`` / ``closing_soon`` / ``nearest_deadline`` to each row."""
+
+    today = today or date.today()
+    now = _utcnow()
+    annotated: list[dict[str, Any]] = []
+    for op in openings:
+        row = dict(op)
+        first_seen = op.get("first_seen")
+        row["is_new"] = bool(
+            isinstance(first_seen, datetime)
+            and (now - first_seen).days <= NEW_WINDOW_DAYS
+        )
+        nearest = _nearest_deadline(op)
+        row["nearest_deadline"] = nearest
+        # "Date Closing" column mirrors the nearest deadline.
+        row["date_closing"] = nearest
+        row["closing_soon"] = bool(
+            nearest is not None and 0 <= (nearest - today).days <= CLOSING_SOON_DAYS
+        )
+        # "Location" column: readable city/county/state combination.
+        row["location"] = _format_location(op)
+        # "Date Opened" column: prefer date_posted, fall back to first_seen.
+        date_posted = op.get("date_posted")
+        if isinstance(date_posted, date):
+            row["date_opened"] = date_posted
+            row["date_opened_is_fallback"] = False
+        elif isinstance(first_seen, datetime):
+            row["date_opened"] = first_seen.date()
+            row["date_opened_is_fallback"] = True
+        else:
+            row["date_opened"] = None
+            row["date_opened_is_fallback"] = False
+        annotated.append(row)
+    return annotated
+
+
+def _sort_by_deadline(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Sort by nearest deadline ascending; rows without a deadline sort last."""
+
+    return sorted(
+        rows,
+        key=lambda r: (r.get("nearest_deadline") is None, r.get("nearest_deadline") or date.max),
+    )
+
+
+def _load_openings() -> list[dict[str, Any]]:
+    """Read all openings from the DB as annotated, deadline-sorted dicts."""
+
+    session = get_session()
+    try:
+        rows = [row.to_dict() for row in session.query(Opening).all()]
+    finally:
+        session.close()
+    return _sort_by_deadline(_annotate(rows))
+
+
+def _jsonable(op: dict[str, Any]) -> dict[str, Any]:
+    """Convert date/datetime values to ISO strings for JSON output."""
+
+    out: dict[str, Any] = {}
+    for key, value in op.items():
+        if isinstance(value, (date, datetime)):
+            out[key] = value.isoformat()
+        else:
+            out[key] = value
+    return out
+
+
+def _distinct(openings: list[dict[str, Any]], field: str) -> list[str]:
+    """Return the sorted distinct non-empty values of ``field``."""
+
+    values = {op.get(field) for op in openings if op.get(field)}
+    return sorted(str(v) for v in values)
+
+
+def _apply_filters(openings: list[dict[str, Any]], args: Any) -> list[dict[str, Any]]:
+    """Filter openings by query params (used by the JSON API)."""
+
+    rows = openings
+    for field in FILTER_FIELDS:
+        wanted = args.get(field)
+        if wanted:
+            rows = [r for r in rows if str(r.get(field) or "") == wanted]
+    query = (args.get("q") or "").strip().lower()
+    if query:
+        rows = [
+            r
+            for r in rows
+            if query
+            in " ".join(
+                str(r.get(k) or "")
+                for k in ("department_name", "position_title", "city", "county", "state")
+            ).lower()
+        ]
+    if args.get("closing_soon") in {"1", "true", "yes"}:
+        rows = [r for r in rows if r.get("closing_soon")]
+    if args.get("new") in {"1", "true", "yes"}:
+        rows = [r for r in rows if r.get("is_new")]
+    return rows
+
+
+def create_app(config: Optional[dict[str, Any]] = None) -> Flask:
+    """Application factory: return a configured Flask app."""
+
+    app = Flask(__name__)
+    if config:
+        app.config.update(config)
+
+    @app.route("/")
+    def index():  # type: ignore[unused-ignore]
+        openings = _load_openings()
+        filters = {field: _distinct(openings, field) for field in FILTER_FIELDS}
+        return render_template(
+            "index.html",
+            openings=openings,
+            filters=filters,
+            new_window_days=NEW_WINDOW_DAYS,
+            closing_soon_days=CLOSING_SOON_DAYS,
+            generated_at=_utcnow(),
+        )
+
+    @app.route("/api/openings")
+    def api_openings():  # type: ignore[unused-ignore]
+        openings = _apply_filters(_load_openings(), request.args)
+        return jsonify(
+            {
+                "count": len(openings),
+                "openings": [_jsonable(op) for op in openings],
+            }
+        )
+
+    @app.route("/healthz")
+    def healthz():  # type: ignore[unused-ignore]
+        return jsonify({"status": "ok"})
+
+    return app

@@ -1,0 +1,19 @@
+departments:
+  - name: Testville Fire Department
+    city: Testville
+    county: King
+    career_url: https://www.governmentjobs.com/careers/testville
+    aggregators:
+      neogov_agency: testville
+
+  - name: Example Fire Department
+    city: Exampleton
+    county: Pierce
+    career_url: https://examplefd.example.org/careers
+    aggregators: {}
+
+  - name: Quiet Fire District
+    city: Quietville
+    county: Clark
+    career_url: https://quietfd.example.org/
+    aggregators: {}
