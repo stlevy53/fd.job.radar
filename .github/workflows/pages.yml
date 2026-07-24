@@ -1,10 +1,12 @@
 name: Build and deploy dashboard to GitHub Pages
 
 on:
-  # Daily refresh at 13:00 UTC (~06:00 America/Los_Angeles during PDT) so the
-  # public dashboard reflects the latest openings without manual effort.
+  # Daily refresh at 17:00 UTC so the public dashboard reflects the latest
+  # openings without manual effort. GitHub cron is UTC-only and does not observe
+  # daylight saving, so 17:00 UTC = 10:00 AM Pacific during PDT and 09:00 AM
+  # Pacific during PST. Bump to "0 18 * * *" if an exact 10:00 AM is desired in winter.
   schedule:
-    - cron: "0 13 * * *"
+    - cron: "0 17 * * *"
   # Manual trigger from the Actions tab or `gh workflow run pages.yml`.
   workflow_dispatch:
   # Rebuild whenever the default branch changes.
