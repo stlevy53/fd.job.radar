@@ -21,6 +21,7 @@ from typing import Any, Optional
 from flask import Flask, jsonify, render_template, request
 
 from ..db import get_session
+from ..locations import derive_county
 from ..models import Opening
 from ..requirements import (
     EMT_REQUIREMENT_LABELS,
@@ -31,7 +32,7 @@ from ..requirements import (
 NEW_WINDOW_DAYS = 7
 CLOSING_SOON_DAYS = 14
 
-FILTER_FIELDS = ("status", "role_type", "source", "emt_requirement")
+FILTER_FIELDS = ("status", "role_type", "source", "county", "emt_requirement")
 
 
 def _utcnow() -> datetime:
@@ -91,8 +92,13 @@ def _annotate(openings: list[dict[str, Any]], today: Optional[date] = None) -> l
         row["closing_soon"] = bool(
             nearest is not None and 0 <= (nearest - today).days <= CLOSING_SOON_DAYS
         )
+        # Backfill the county from the city when the source omitted it (NTN/PST
+        # leave it blank), and canonicalize it to "<Name> County" so the filter
+        # dropdown, the row's data-county attribute, and the Location column all
+        # agree. This makes every county actually represented selectable.
+        row["county"] = derive_county(op.get("city"), op.get("county"))
         # "Location" column: readable city/county/state combination.
-        row["location"] = _format_location(op)
+        row["location"] = _format_location(row)
         # Derived EMT/Paramedic certification requirement (no DB column).
         requirement = classify_emt_requirement(
             op.get("position_title") or "", op.get("raw_json")

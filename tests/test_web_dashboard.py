@@ -230,6 +230,95 @@ def test_api_filters_by_emt_requirement(emt_seeded_app):
     assert medic["openings"][0]["position_title"] == "Firefighter/Paramedic"
 
 
+@pytest.fixture
+def county_seeded_app(tmp_path, monkeypatch):
+    """Seed rows whose source left ``county`` NULL (as NTN/PST do in the wild).
+
+    Cities: Everett (Snohomish), Bellingham (Whatcom), and Sedro-Woolley
+    (Skagit — guards against an over-broad "northwest = Whatcom" mapping).
+    """
+
+    import radar.db as db
+    from radar.models import Opening
+
+    db_path = tmp_path / "radar_county.db"
+    monkeypatch.setenv("RADAR_DB_PATH", str(db_path))
+    db.reset_engine()
+    db.init_db()
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    rows = [
+        ("c1", "Everett Fire Department", "Everett", "public_safety_testing"),
+        ("c2", "City of Bellingham", "Bellingham", "national_testing_network"),
+        ("c3", "City of Sedro-Woolley", "Sedro-Woolley", "public_safety_testing"),
+    ]
+    session = db.get_session()
+    try:
+        for uid, dept, city, source in rows:
+            session.add(
+                Opening(
+                    uid=uid,
+                    department_name=dept,
+                    position_title="Firefighter",
+                    role_type="entry",
+                    status="open",
+                    source=source,
+                    source_url=f"https://example.com/{uid}",
+                    city=city,
+                    county=None,  # the bug: source omitted county
+                    state="WA",
+                    first_seen=now,
+                    last_seen=now,
+                    last_changed=now,
+                )
+            )
+        session.commit()
+    finally:
+        session.close()
+
+    app = create_app()
+    app.config.update(TESTING=True)
+    yield app
+    db.reset_engine()
+
+
+def test_county_dropdown_includes_derived_counties(county_seeded_app):
+    """Counties derived from the city (source omitted county) are selectable."""
+
+    html = county_seeded_app.test_client().get("/").get_data(as_text=True)
+    assert 'data-filter="county"' in html
+    # Every county actually represented shows up as a dropdown option, even
+    # though the DB stored county=NULL for these rows.
+    assert '<option value="Snohomish County">' in html
+    assert '<option value="Whatcom County">' in html
+    assert '<option value="Skagit County">' in html
+    # And rows carry the derived county so client-side filtering can match.
+    assert 'data-county="Snohomish County"' in html
+    assert 'data-county="Whatcom County"' in html
+    # Location column reads well with the backfilled county.
+    assert "Everett, Snohomish County, WA" in html
+    assert "Bellingham, Whatcom County, WA" in html
+
+
+def test_api_filters_by_derived_county(county_seeded_app):
+    client = county_seeded_app.test_client()
+
+    snoho = client.get("/api/openings?county=Snohomish+County").get_json()
+    assert snoho["count"] == 1
+    assert snoho["openings"][0]["department_name"] == "Everett Fire Department"
+    assert snoho["openings"][0]["county"] == "Snohomish County"
+
+    whatcom = client.get("/api/openings?county=Whatcom+County").get_json()
+    assert whatcom["count"] == 1
+    assert whatcom["openings"][0]["department_name"] == "City of Bellingham"
+
+    # Sedro-Woolley is Skagit, NOT Whatcom — mapping must be accurate.
+    assert whatcom["openings"][0]["city"] != "Sedro-Woolley"
+    skagit = client.get("/api/openings?county=Skagit+County").get_json()
+    assert skagit["count"] == 1
+    assert skagit["openings"][0]["city"] == "Sedro-Woolley"
+
+
 def test_healthz(seeded_app):
     client = seeded_app.test_client()
     resp = client.get("/healthz")
