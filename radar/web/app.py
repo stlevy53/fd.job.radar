@@ -129,15 +129,39 @@ def _sort_by_deadline(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
 
 
+def _drop_past_closed(
+    rows: list[dict[str, Any]], today: Optional[date] = None
+) -> list[dict[str, Any]]:
+    """Remove openings whose nearest deadline has already passed.
+
+    An opening is dropped only when it has a concrete deadline that is strictly
+    before ``today``. Rows with no deadline (continuous / open-until-filled
+    postings) and rows closing today or later are kept.
+    """
+
+    today = today or date.today()
+    kept: list[dict[str, Any]] = []
+    for row in rows:
+        nearest = row.get("nearest_deadline")
+        if isinstance(nearest, date) and nearest < today:
+            continue
+        kept.append(row)
+    return kept
+
+
 def _load_openings() -> list[dict[str, Any]]:
-    """Read all openings from the DB as annotated, deadline-sorted dicts."""
+    """Read all openings from the DB as annotated, deadline-sorted dicts.
+
+    Openings whose deadline has already passed are excluded so the dashboard
+    only ever shows opportunities a candidate can still apply to.
+    """
 
     session = get_session()
     try:
         rows = [row.to_dict() for row in session.query(Opening).all()]
     finally:
         session.close()
-    return _sort_by_deadline(_annotate(rows))
+    return _sort_by_deadline(_drop_past_closed(_annotate(rows)))
 
 
 def _jsonable(op: dict[str, Any]) -> dict[str, Any]:
