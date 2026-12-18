@@ -11,7 +11,7 @@ can serve:
   the DOM, all client-side behaviour keeps working with no server.
 * ``site/openings.json`` — identical serialization to the ``/api/openings``
   endpoint (reused directly, no duplicated business logic).
-* ``site/style.css`` / ``site/app.js`` — copied verbatim from
+* ``site/style.css`` / ``site/app.js`` / favicon files — copied verbatim from
   ``radar/web/static/``.
 
 The only transformation is rewriting Flask's absolute URLs (``/static/…`` and
@@ -39,7 +39,13 @@ from radar.web.app import create_app  # noqa: E402
 
 SITE_DIR = REPO_ROOT / "site"
 STATIC_SRC = REPO_ROOT / "radar" / "web" / "static"
-STATIC_ASSETS = ("style.css", "app.js")
+STATIC_ASSETS = (
+    "style.css",
+    "app.js",
+    "favicon.svg",
+    "favicon-32.png",
+    "apple-touch-icon.png",
+)
 
 
 def _relativize(html: str) -> str:
