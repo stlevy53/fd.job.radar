@@ -45,6 +45,7 @@ STATIC_ASSETS = (
     "favicon.svg",
     "favicon-32.png",
     "apple-touch-icon.png",
+    "badge.svg",
 )
 
 
